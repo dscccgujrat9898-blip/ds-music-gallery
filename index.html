@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>DS Music Gallery</title>
+  <style>
+    *{box-sizing:border-box;font-family:Arial,Helvetica,sans-serif}
+    body{margin:0;background:#0b1220;color:#e8eefc}
+    header{padding:16px 18px;background:#0f172a;position:sticky;top:0;border-bottom:1px solid rgba(255,255,255,.08)}
+    header h1{margin:0;font-size:18px}
+    .wrap{max-width:1100px;margin:0 auto;padding:16px}
+    .grid{display:grid;grid-template-columns:1.2fr .8fr;gap:14px}
+    @media(max-width:900px){.grid{grid-template-columns:1fr}}
+    .card{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.08);border-radius:14px;padding:14px;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+    .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+    input,select,button{border-radius:10px;border:1px solid rgba(255,255,255,.14);background:rgba(0,0,0,.2);color:#e8eefc;padding:10px}
+    input{width:100%}
+    button{cursor:pointer}
+    button:hover{background:rgba(255,255,255,.08)}
+    .list{margin-top:12px;display:flex;flex-direction:column;gap:8px;max-height:420px;overflow:auto;padding-right:6px}
+    .item{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:10px;border-radius:12px;border:1px solid rgba(255,255,255,.08);background:rgba(0,0,0,.18)}
+    .item b{display:block}
+    .muted{opacity:.75;font-size:12px}
+    .pill{font-size:11px;padding:4px 8px;border-radius:999px;border:1px solid rgba(255,255,255,.16);opacity:.85}
+    .player{display:flex;flex-direction:column;gap:10px}
+    .big{font-size:16px;margin:0}
+    .range{width:100%}
+    .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+    .mini{font-size:12px;opacity:.85}
+    .note{font-size:12px;opacity:.8;line-height:1.4}
+    .hr{height:1px;background:rgba(255,255,255,.08);margin:10px 0}
+  </style>
+</head>
+<body>
+<header><div class="wrap"><h1>🎵 DS Music Gallery</h1></div></header>
+
+<div class="wrap">
+  <div class="grid">
+    <div class="card">
+      <div class="row">
+        <div style="flex:1;min-width:220px">
+          <input id="search" placeholder="Search song / artist..." />
+        </div>
+        <select id="filter">
+          <option value="all">All</option>
+        </select>
+      </div>
+
+      <div class="list" id="list"></div>
+
+      <div class="hr"></div>
+      <div class="note">
+        ✅ songs.json se data load hota hai. MP3 aapke GitHub Release assets par hain.
+      </div>
+    </div>
+
+    <div class="card player">
+      <p class="big" id="nowTitle">No song selected</p>
+      <span class="muted" id="nowMeta">—</span>
+
+      <audio id="audio" controls style="width:100%"></audio>
+
+      <div class="two">
+        <button id="btnPlay">▶ Play</button>
+        <button id="btnPause">⏸ Pause</button>
+        <button id="btnDownload">⬇ Download</button>
+        <button id="btnCopyLink">🔗 Copy Link</button>
+      </div>
+
+      <div class="hr"></div>
+
+      <h3 style="margin:0;font-size:15px">✂️ Cutter (Ringtone)</h3>
+      <div class="mini">Start–End select करके preview करें. Export WAV (browser-friendly).</div>
+
+      <div>
+        <label class="mini">Start (sec): <span id="sVal">0</span></label>
+        <input id="start" class="range" type="range" min="0" max="0" value="0" step="0.1"/>
+      </div>
+      <div>
+        <label class="mini">End (sec): <span id="eVal">0</span></label>
+        <input id="end" class="range" type="range" min="0" max="0" value="0" step="0.1"/>
+      </div>
+
+      <div class="two">
+        <button id="btnPreview">🔁 Preview Cut</button>
+        <button id="btnExportWav">💾 Export Cut (WAV)</button>
+      </div>
+
+      <div class="hr"></div>
+
+      <h3 style="margin:0;font-size:15px">🎛️ Basic Editor</h3>
+      <div class="mini">Volume + Speed (export MP3 advanced later).</div>
+
+      <div>
+        <label class="mini">Volume: <span id="vVal">100%</span></label>
+        <input id="vol" class="range" type="range" min="0" max="1" value="1" step="0.01"/>
+      </div>
+      <div>
+        <label class="mini">Speed: <span id="spVal">1.00x</span></label>
+        <input id="speed" class="range" type="range" min="0.5" max="2" value="1" step="0.01"/>
+      </div>
+
+      <div class="note">
+        ⚠️ Agar “Export MP3” + advanced mix/effects chahiye, to ffmpeg.wasm ya server-side FFmpeg add karna padega.
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = (id)=>document.getElementById(id);
+
+const listEl = $("list");
+const searchEl = $("search");
+const filterEl = $("filter");
+
+const audio = $("audio");
+const nowTitle = $("nowTitle");
+const nowMeta = $("nowMeta");
+
+const startR = $("start");
+const endR = $("end");
+const sVal = $("sVal");
+const eVal = $("eVal");
+
+const volR = $("vol");
+const speedR = $("speed");
+const vVal = $("vVal");
+const spVal = $("spVal");
+
+let SONGS = [];
+let current = null;
+let previewLoop = null;
+
+function escapeHtml(str){
+  return String(str).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[m]));
+}
+
+async function loadSongs(){
+  const res = await fetch("./songs.json", {cache:"no-store"});
+  SONGS = await res.json();
+
+  // build tags dropdown
+  const tags = Array.from(new Set(SONGS.map(s=>s.tag).filter(Boolean))).sort();
+  filterEl.innerHTML = `<option value="all">All</option>` + tags.map(t=>`<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join("");
+
+  render();
+}
+
+function render(){
+  const q = searchEl.value.trim().toLowerCase();
+  const f = filterEl.value;
+
+  const filtered = SONGS.filter(s=>{
+    const matchesQ = !q || (String(s.title||"").toLowerCase().includes(q) || String(s.artist||"").toLowerCase().includes(q));
+    const matchesF = (f==="all") || (s.tag===f);
+    return matchesQ && matchesF;
+  });
+
+  listEl.innerHTML = "";
+  filtered.forEach(s=>{
+    const div = document.createElement("div");
+    div.className = "item";
+    div.innerHTML = `
+      <div>
+        <b>${escapeHtml(s.title || "Untitled")}</b>
+        <div class="muted">${escapeHtml(s.artist || "")}</div>
+      </div>
+      <div class="row">
+        <span class="pill">${escapeHtml(s.tag || "music")}</span>
+        <button>Play</button>
+      </div>
+    `;
+    div.querySelector("button").addEventListener("click", ()=>loadSong(s));
+    listEl.appendChild(div);
+  });
+
+  if(filtered.length===0){
+    listEl.innerHTML = `<div class="muted">No songs found.</div>`;
+  }
+}
+
+async function loadSong(s){
+  current = s;
+  nowTitle.textContent = s.title || "Untitled";
+  nowMeta.textContent = `${s.artist || ""}${s.tag ? " • "+s.tag : ""}`.trim() || "—";
+
+  audio.src = s.url;
+  audio.crossOrigin = "anonymous";
+  await audio.play().catch(()=>{});
+
+  clearInterval(previewLoop);
+
+  audio.onloadedmetadata = () => {
+    const d = audio.duration || 0;
+    startR.max = d.toFixed(1);
+    endR.max = d.toFixed(1);
+    startR.value = 0;
+    endR.value = Math.min(30, d).toFixed(1);
+    sVal.textContent = startR.value;
+    eVal.textContent = endR.value;
+  };
+}
+
+searchEl.addEventListener("input", render);
+filterEl.addEventListener("change", render);
+
+$("btnPlay").addEventListener("click", ()=>audio.play());
+$("btnPause").addEventListener("click", ()=>audio.pause());
+
+$("btnDownload").addEventListener("click", ()=>{
+  if(!current) return alert("Song select karo");
+  const a = document.createElement("a");
+  a.href = current.url;
+  a.download = (current.title || "audio") + ".mp3";
+  a.click();
+});
+
+$("btnCopyLink").addEventListener("click", async ()=>{
+  if(!current) return alert("Song select karo");
+  try{
+    await navigator.clipboard.writeText(current.url);
+    alert("Link copied!");
+  }catch(e){
+    alert("Copy not allowed. URL: " + current.url);
+  }
+});
+
+startR.addEventListener("input", ()=>{
+  if(Number(startR.value) > Number(endR.value)) startR.value = endR.value;
+  sVal.textContent = startR.value;
+});
+endR.addEventListener("input", ()=>{
+  if(Number(endR.value) < Number(startR.value)) endR.value = startR.value;
+  eVal.textContent = endR.value;
+});
+
+$("btnPreview").addEventListener("click", ()=>{
+  if(!current) return alert("Song select karo");
+  const s = Number(startR.value), e = Number(endR.value);
+  audio.currentTime = s;
+  audio.play();
+  clearInterval(previewLoop);
+  previewLoop = setInterval(()=>{
+    if(audio.currentTime >= e){
+      audio.currentTime = s;
+    }
+  }, 100);
+});
+
+volR.addEventListener("input", ()=>{
+  audio.volume = Number(volR.value);
+  vVal.textContent = Math.round(audio.volume*100) + "%";
+});
+speedR.addEventListener("input", ()=>{
+  audio.playbackRate = Number(speedR.value);
+  spVal.textContent = audio.playbackRate.toFixed(2) + "x";
+});
+
+// Export Cut WAV (browser-friendly)
+$("btnExportWav").addEventListener("click", async ()=>{
+  if(!current) return alert("Song select karo");
+  const s = Number(startR.value), e = Number(endR.value);
+  if(e<=s) return alert("End time start se bada hona chahiye");
+
+  try{
+    const blob = await exportSegmentWav(current.url, s, e);
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = (current.title || "cut") + `_${s}-${e}.wav`;
+    a.click();
+  }catch(err){
+    console.error(err);
+    alert("Export fail. Agar MP3 fetch block ho raha hai, to hosting/CORS issue ho sakta hai.");
+  }
+});
+
+async function exportSegmentWav(url, startSec, endSec){
+  const res = await fetch(url);
+  const arrayBuffer = await res.arrayBuffer();
+
+  const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  const decoded = await audioCtx.decodeAudioData(arrayBuffer);
+
+  const sr = decoded.sampleRate;
+  const startSample = Math.floor(startSec * sr);
+  const endSample = Math.floor(endSec * sr);
+  const length = Math.max(1, endSample - startSample);
+
+  const segment = audioCtx.createBuffer(decoded.numberOfChannels, length, sr);
+  for(let ch=0; ch<decoded.numberOfChannels; ch++){
+    segment.copyToChannel(decoded.getChannelData(ch).slice(startSample, endSample), ch);
+  }
+  return bufferToWavBlob(segment);
+}
+
+function bufferToWavBlob(buffer){
+  const numCh = buffer.numberOfChannels;
+  const sampleRate = buffer.sampleRate;
+  const samples = buffer.length;
+
+  let interleaved = new Float32Array(samples * numCh);
+  for(let i=0;i<samples;i++){
+    for(let ch=0; ch<numCh; ch++){
+      interleaved[i*numCh + ch] = buffer.getChannelData(ch)[i];
+    }
+  }
+
+  const pcm = new DataView(new ArrayBuffer(44 + interleaved.length * 2));
+  let offset = 0;
+  const writeStr = (s)=>{ for(let i=0;i<s.length;i++) pcm.setUint8(offset+i, s.charCodeAt(i)); offset += s.length; };
+  const writeU32 = (v)=>{ pcm.setUint32(offset, v, true); offset += 4; };
+  const writeU16 = (v)=>{ pcm.setUint16(offset, v, true); offset += 2; };
+
+  writeStr("RIFF"); writeU32(36 + interleaved.length*2); writeStr("WAVE");
+  writeStr("fmt "); writeU32(16); writeU16(1); writeU16(numCh);
+  writeU32(sampleRate); writeU32(sampleRate * numCh * 2); writeU16(numCh * 2); writeU16(16);
+  writeStr("data"); writeU32(interleaved.length * 2);
+
+  for(let i=0; i<interleaved.length; i++){
+    let s = Math.max(-1, Math.min(1, interleaved[i]));
+    pcm.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+    offset += 2;
+  }
+  return new Blob([pcm.buffer], {type:"audio/wav"});
+}
+
+loadSongs();
+</script>
+</body>
+</html>
